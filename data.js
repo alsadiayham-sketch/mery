@@ -9,6 +9,7 @@ var DEFAULT_SITE_SETTINGS = {
     aboutText: 'في Mery Beauty Store اخترنا لكِ منتجات الجمال والعناية بلمسة مرحة وناعمة.\nتسوّقي المكياج، العناية، الباكجات والعروض بسهولة، وكل طلب مجهّز بحب من جميلة إلى جميلة.',
     instagramLink: 'https://www.instagram.com/',
     tiktokLink: '',
+    storefrontHidden: false,
     deliveryZones: [
         { id: 'westbank', name: 'الضفة', price: 20, description: 'لجميع المدن والبلدات' },
         { id: 'jerusalem', name: 'القدس', price: 30, description: 'خدمة توصيل سريعة' },
@@ -42,7 +43,8 @@ function normalizeProduct(product) {
         discount: Number(product && product.discount) || 0,
         image: (product && product.image) || '',
         status: (product && product.status) || 'normal',
-        stock: product && product.stock != null && product.stock !== '' ? Math.max(0, parseInt(product.stock, 10) || 0) : undefined
+        stock: product && product.stock != null && product.stock !== '' ? Math.max(0, parseInt(product.stock, 10) || 0) : undefined,
+        customerHidden: product && product.customerHidden === true
     };
 }
 
@@ -105,6 +107,7 @@ function normalizeSettings(settings) {
         aboutText: String(source.aboutText || DEFAULT_SITE_SETTINGS.aboutText),
         instagramLink: String(source.instagramLink || DEFAULT_SITE_SETTINGS.instagramLink),
         tiktokLink: String(source.tiktokLink || DEFAULT_SITE_SETTINGS.tiktokLink),
+        storefrontHidden: source.storefrontHidden === true,
         deliveryZones: zones
     };
 }

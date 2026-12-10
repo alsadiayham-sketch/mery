@@ -112,7 +112,7 @@
             </div>
             <div class="products-table-container">
                 <table class="admin-table">
-                    <thead><tr><th>رقم الطلب</th><th>التاريخ</th><th>العميل</th><th>الهاتف</th><th>عدد القطع</th><th>الإجمالي</th><th>التوصيل</th><th>الحالة</th></tr></thead>
+                    <thead><tr><th>رقم الطلب</th><th>التاريخ</th><th>العميل</th><th>الهاتف</th><th>عدد القطع</th><th>الإجمالي بدون التوصيل</th><th>التوصيل</th><th>الحالة</th></tr></thead>
                     <tbody id="ordersTableBody"></tbody>
                 </table>
             </div>
@@ -132,6 +132,11 @@
                     <p class="form-help">الأسعار تظهر للزبونة وتُحسب بأمان عند حفظ الطلب. المناطق المتاحة هي الضفة، القدس، والداخل فقط.</p>
                     <div id="deliveryZonesSettings" class="settings-list"></div>
                 </div>
+                <label class="settings-toggle">
+                    <input type="checkbox" id="settingStorefrontHidden">
+                    <span>إخفاء جميع المنتجات مؤقتاً عن الزبائن</span>
+                </label>
+                <p class="form-help">سيظهر للزبائن: “Stay tuned! New items will be added soon!” مع بقاء المنتجات والطلبات محفوظة.</p>
                 <button type="submit" class="btn-save">حفظ الإعدادات</button>
             </form>
             <hr style="margin: 24px 0; border-color: #eee;">

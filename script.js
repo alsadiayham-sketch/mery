@@ -4,6 +4,7 @@ var products = [];
 var discounts = [];
 var siteSettings = normalizeSettings(DEFAULT_SITE_SETTINGS);
 var currentFilter = 'all';
+var storefrontSearchQuery = '';
 var cart = normalizeCartItems(JSON.parse(localStorage.getItem('mery_cart') || '[]'), normalizeProducts(DEFAULT_PRODUCTS));
 var currentPDPProduct = null;
 var currentPDPSizeIdx = 0;
@@ -216,14 +217,26 @@ function checkDiscountBanner() {
 }
 
 function getFilteredProducts(filter) {
+    var visibleProducts = products.filter(function (product) {
+        return !product.customerHidden && !(product.stock <= 0 && product.customerHidden);
+    });
+    var query = storefrontSearchQuery.trim().toLowerCase();
+    if (query) {
+        visibleProducts = visibleProducts.filter(function (product) {
+            return [product.name, product.brand, product.category].some(function (value) {
+                return String(value || '').toLowerCase().indexOf(query) >= 0;
+            });
+        });
+    }
+
     if (filter === 'discounts') {
-        return products.filter(function (product) {
+        return visibleProducts.filter(function (product) {
             return getProductDiscountPercent(product, discounts) > 0;
         });
     }
 
     if (filter === 'packages') {
-        return products.filter(function (product) {
+        return visibleProducts.filter(function (product) {
             var category = String(product.category || '').toLowerCase();
             var name = String(product.name || '').toLowerCase();
             return category.indexOf('بكج') >= 0 ||
@@ -236,12 +249,12 @@ function getFilteredProducts(filter) {
     }
 
     if (filter !== 'all') {
-        return products.filter(function (product) {
+        return visibleProducts.filter(function (product) {
             return product.category === filter || product.brand === filter;
         });
     }
 
-    return products.slice();
+    return visibleProducts;
 }
 
 function getPriceHTML(pricing) {
@@ -263,8 +276,13 @@ function renderProducts(productsToShow) {
     }
     grid.innerHTML = '';
 
+    if (siteSettings.storefrontHidden) {
+        grid.innerHTML = '<div class="empty-products store-paused-message">Stay tuned! New items will be added soon!</div>';
+        return;
+    }
+
     if (!productsToShow.length) {
-        grid.innerHTML = '<div class="empty-products">لا توجد منتجات متاحة حالياً.</div>';
+        grid.innerHTML = '<div class="empty-products">' + (storefrontSearchQuery ? 'لا توجد منتجات مطابقة للبحث.' : 'لا توجد منتجات متاحة حالياً.') + '</div>';
         return;
     }
 
@@ -459,12 +477,14 @@ function setupSearch(inputId, dropdownId) {
 
     input.addEventListener('input', function () {
         var query = this.value.trim();
+        storefrontSearchQuery = query;
+        renderProducts(getFilteredProducts(currentFilter));
         if (query.length < 2) {
             dropdown.classList.remove('active');
             return;
         }
 
-        var results = products.filter(function (product) {
+        var results = getFilteredProducts('all').filter(function (product) {
             return product.name.indexOf(query) >= 0 || product.category.indexOf(query) >= 0 || product.brand.toLowerCase().indexOf(query.toLowerCase()) >= 0;
         }).slice(0, 8);
 
@@ -485,6 +505,7 @@ function setupSearch(inputId, dropdownId) {
 }
 
 function scrollToProduct(productId) {
+    storefrontSearchQuery = '';
     filterProducts('all');
     document.getElementById('products').scrollIntoView({ behavior: 'smooth' });
     document.querySelectorAll('.search-dropdown').forEach(function (dropdown) { dropdown.classList.remove('active'); });

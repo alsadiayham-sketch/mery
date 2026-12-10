@@ -404,7 +404,7 @@
             msg += 'ـــــــــــــــــــــــــــ\n';
             msg += 'المنتجات:\n\n' + itemsText + '\n';
             msg += 'ـــــــــــــــــــــــــــ\n';
-            msg += 'المجموع المعروف: ' + formatCurrency(order.total) + '\n';
+            msg += 'المجموع بدون التوصيل: ' + formatCurrency(order.subtotal) + '\n';
             msg += 'الشحن: ' + shippingText + '\n';
             msg += 'الإجمالي النهائي: ' + (order.totalDisplay || getTotalDisplayText(order.total, !!order.pricingPending)) + '\n';
             msg += 'ـــــــــــــــــــــــــــ\n';

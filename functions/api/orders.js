@@ -43,6 +43,13 @@ async function loadShippingConfig(env) {
     return { zones };
 }
 
+async function loadStorefrontVisibility(env) {
+    const row = await env.DB.prepare("SELECT data FROM settings WHERE key = ?").bind("config").first();
+    let settings = {};
+    try { settings = row ? JSON.parse(row.data) || {} : {}; } catch (e) {}
+    return settings.storefrontHidden === true;
+}
+
 function normalizePhone(value) {
     return String(value || "").replace(/\D/g, "");
 }
@@ -81,6 +88,8 @@ function getDiscountPercent(product, discounts) {
 
 async function buildTrustedItems(items, env) {
     const discounts = await loadDiscounts(env);
+    const storefrontHidden = await loadStorefrontVisibility(env);
+    if (storefrontHidden) return { items: [], pricingPending: false };
     const trustedItems = [];
     let pricingPending = false;
 
@@ -117,7 +126,7 @@ async function buildTrustedItems(items, env) {
         if (!row) continue;
         let product;
         try { product = JSON.parse(row.data) || {}; } catch (e) { continue; }
-        if (product.status === "soldout") continue;
+        if (product.status === "soldout" || product.customerHidden === true) continue;
 
         const sizes = Array.isArray(product.sizes) && product.sizes.length ? product.sizes : [];
         if (!sizes.length) continue;

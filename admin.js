@@ -334,9 +334,32 @@ function renderProductsTable() {
     }
 
     tbody.innerHTML = products.map(function (product) {
-        return '<tr><td><input type="checkbox" class="product-select" value="' + product.id + '" onchange="updateBulkBar()"></td><td>' + renderAdminImage(product.image, product.name) + '</td><td>' + escapeHtml(product.name) + '</td><td>' + escapeHtml(product.brand) + '</td><td>' + escapeHtml(product.category) + '</td><td>' + escapeHtml(formatSizes(product)) + '</td><td>' + escapeHtml(formatPrices(product)) + '</td><td><input class="stock-input" type="number" min="0" step="1" value="' + product.stock + '" aria-label="مخزون ' + escapeHtml(product.name) + '" onchange="updateProductStock(\'' + product.id + '\', this)"></td><td>' + (product.discount ? product.discount + '%' : '-') + '</td><td><span class="status-tag ' + (product.status || 'normal') + '">' + statusLabels[product.status || 'normal'] + '</span></td><td class="actions"><button class="btn-edit" onclick="editProduct(\'' + product.id + '\')">تعديل</button><button class="btn-delete" onclick="deleteProduct(\'' + product.id + '\')">حذف</button></td></tr>';
+        var visibilityLabel = product.customerHidden ? 'متاح' : 'إخفاء';
+        var visibilityClass = product.customerHidden ? 'btn-available' : 'btn-hide';
+        var visibilityStatus = product.customerHidden ? '<span class="status-tag hidden-product">مخفي عن الزبائن</span>' : '<span class="status-tag ' + (product.status || 'normal') + '">' + statusLabels[product.status || 'normal'] + '</span>';
+        return '<tr><td><input type="checkbox" class="product-select" value="' + product.id + '" onchange="updateBulkBar()"></td><td>' + renderAdminImage(product.image, product.name) + '</td><td>' + escapeHtml(product.name) + '</td><td>' + escapeHtml(product.brand) + '</td><td>' + escapeHtml(product.category) + '</td><td>' + escapeHtml(formatSizes(product)) + '</td><td>' + escapeHtml(formatPrices(product)) + '</td><td><input class="stock-input" type="number" min="0" step="1" value="' + product.stock + '" aria-label="مخزون ' + escapeHtml(product.name) + '" onchange="updateProductStock(\'' + product.id + '\', this)"></td><td>' + (product.discount ? product.discount + '%' : '-') + '</td><td>' + visibilityStatus + '</td><td class="actions"><button class="btn-edit" onclick="editProduct(\'' + product.id + '\')">تعديل</button><button class="' + visibilityClass + '" onclick="toggleProductVisibility(\'' + product.id + '\')">' + visibilityLabel + '</button><button class="btn-delete" onclick="deleteProduct(\'' + product.id + '\')">حذف</button></td></tr>';
     }).join('');
     updateBulkBar();
+}
+
+async function toggleProductVisibility(productId) {
+    var product = products.find(function (entry) { return String(entry.id) === String(productId); });
+    if (!product) return;
+    if (product.customerHidden && Number(product.stock) <= 0) {
+        setAdminStatus('حدّثي المخزون أولاً قبل جعل المنتج متاحاً للزبائن.', 'warning');
+        return;
+    }
+    setAdminLoading(true);
+    try {
+        await db.collection('products').doc(String(productId)).update({ customerHidden: !product.customerHidden });
+        product.customerHidden = !product.customerHidden;
+        renderProductsTable();
+        setAdminStatus(product.customerHidden ? 'تم إخفاء المنتج عن الزبائن.' : 'تم جعل المنتج متاحاً للزبائن.', 'success');
+    } catch (error) {
+        setAdminStatus('تعذر تغيير ظهور المنتج حالياً.', 'error');
+    } finally {
+        setAdminLoading(false);
+    }
 }
 
 function updateProductStock(productId, input) {
@@ -496,6 +519,7 @@ async function saveProduct(event) {
     if (!sizes.length) return alert('أضيفي حجماً واحداً على الأقل مع السعر.');
 
     var nextId = id ? id : 'product_' + Date.now();
+    var existingProduct = products.find(function (entry) { return String(entry.id) === String(nextId); });
 
     // Handle image upload
     var imageUrl = document.getElementById('productImage').value.trim();
@@ -514,7 +538,8 @@ async function saveProduct(event) {
         sizes: sizes,
         discount: parseInt(document.getElementById('productDiscount').value || '0', 10) || 0,
         image: imageUrl,
-        status: document.getElementById('productStatus').value
+        status: document.getElementById('productStatus').value,
+        customerHidden: existingProduct ? existingProduct.customerHidden === true : false
     });
 
     setAdminLoading(true);
@@ -643,6 +668,7 @@ function loadSettingsForm() {
     document.getElementById('settingAbout').value = siteSettings.aboutText || '';
     document.getElementById('settingInstagram').value = siteSettings.instagramLink || '';
     document.getElementById('settingTiktok').value = siteSettings.tiktokLink || '';
+    document.getElementById('settingStorefrontHidden').checked = siteSettings.storefrontHidden === true;
     var heroBrandName = document.getElementById('heroBrandName');
     if (heroBrandName) heroBrandName.value = siteSettings.heroTitle || '';
     renderDeliverySettings();
@@ -682,6 +708,7 @@ async function saveSettingsForm(event) {
         aboutText: document.getElementById('settingAbout').value,
         instagramLink: document.getElementById('settingInstagram').value,
         tiktokLink: document.getElementById('settingTiktok').value,
+        storefrontHidden: document.getElementById('settingStorefrontHidden').checked,
         deliveryZones: deliverySettings.deliveryZones
     });
     setAdminLoading(true);
@@ -731,7 +758,7 @@ function renderOrdersTable() {
         var itemsCount = (order.items || []).reduce(function (sum, item) { return sum + (Number(item.qty) || 0); }, 0);
         var deliveryText = order.delivery === 'pickup' ? ('استلام' + (order.pickupLocationName ? ' · ' + order.pickupLocationName : '')) : (order.regionName || DELIVERY_REGION_LABEL(order.region));
         var safeId = escapeHtml(order.id || '');
-        return '<tr class="order-main-row" data-order-id="' + safeId + '"><td>' + safeId + '</td><td>' + escapeHtml(formatDateTime(order.date)) + '</td><td>' + escapeHtml(order.customerName || '-') + '</td><td>' + escapeHtml(order.customerPhone || '-') + '</td><td>' + itemsCount + '</td><td>' + escapeHtml(formatCurrency(order.total)) + '</td><td>' + escapeHtml(deliveryText) + '</td><td><select class="order-status-select" data-order-id="' + safeId + '">' + ['new', 'processing', 'completed', 'cancelled'].map(function (status) { return '<option value="' + status + '" ' + (order.status === status ? 'selected' : '') + '>' + escapeHtml(ORDER_STATUS_LABEL(status)) + '</option>'; }).join('') + '</select></td></tr><tr class="order-details-row" data-order-details="' + safeId + '" style="display:none;"><td colspan="8">' + renderOrderDetails(order) + '</td></tr>';
+        return '<tr class="order-main-row" data-order-id="' + safeId + '"><td>' + safeId + '</td><td>' + escapeHtml(formatDateTime(order.date)) + '</td><td>' + escapeHtml(order.customerName || '-') + '</td><td>' + escapeHtml(order.customerPhone || '-') + '</td><td>' + itemsCount + '</td><td>' + escapeHtml(formatCurrency(getAdminOrderTotal(order))) + '</td><td>' + escapeHtml(deliveryText) + '</td><td><select class="order-status-select" data-order-id="' + safeId + '">' + ['new', 'processing', 'completed', 'cancelled'].map(function (status) { return '<option value="' + status + '" ' + (order.status === status ? 'selected' : '') + '>' + escapeHtml(ORDER_STATUS_LABEL(status)) + '</option>'; }).join('') + '</select></td></tr><tr class="order-details-row" data-order-details="' + safeId + '" style="display:none;"><td colspan="8">' + renderOrderDetails(order) + '</td></tr>';
     }).join('');
 
     tbody.querySelectorAll('.order-main-row').forEach(function (row) {
@@ -767,7 +794,12 @@ function renderOrderDetails(order) {
     }).join('');
 
     var destination = order.delivery === 'pickup' ? (order.pickupLocationName || 'استلام ذاتي') : (order.regionName || DELIVERY_REGION_LABEL(order.region));
-    return '<div class="order-details"><div class="order-items-list">' + itemsHtml + '</div><div class="order-meta"><div><strong>الاسم:</strong> ' + escapeHtml(order.customerName || '-') + '<br><strong>الهاتف:</strong> ' + escapeHtml(order.customerPhone || '-') + '<br><strong>العنوان:</strong> ' + escapeHtml(order.address || '-') + '</div><div><strong>طريقة التوصيل:</strong> ' + (order.delivery === 'pickup' ? 'استلام ذاتي' : 'توصيل') + '<br><strong>الموقع:</strong> ' + escapeHtml(destination) + '<br><strong>المجموع الفرعي:</strong> ' + escapeHtml(formatCurrency(order.subtotal)) + '<br><strong>التوصيل:</strong> ' + escapeHtml(formatCurrency(order.deliveryCost || 0)) + '<br><strong>الإجمالي:</strong> ' + escapeHtml(formatCurrency(order.total)) + '</div></div>' + (order.notes ? '<div class="order-item-card"><strong>ملاحظات:</strong><div>' + escapeHtml(order.notes) + '</div></div>' : '') + '</div>';
+    return '<div class="order-details"><div class="order-items-list">' + itemsHtml + '</div><div class="order-meta"><div><strong>الاسم:</strong> ' + escapeHtml(order.customerName || '-') + '<br><strong>الهاتف:</strong> ' + escapeHtml(order.customerPhone || '-') + '<br><strong>العنوان:</strong> ' + escapeHtml(order.address || '-') + '</div><div><strong>طريقة التوصيل:</strong> ' + (order.delivery === 'pickup' ? 'استلام ذاتي' : 'توصيل') + '<br><strong>الموقع:</strong> ' + escapeHtml(destination) + '<br><strong>المجموع الفرعي:</strong> ' + escapeHtml(formatCurrency(getAdminOrderTotal(order))) + '<br><strong>التوصيل:</strong> ' + escapeHtml(formatCurrency(order.deliveryCost || 0)) + '<br><strong>الإجمالي النهائي للزبون:</strong> ' + escapeHtml(formatCurrency(order.total)) + '</div></div>' + (order.notes ? '<div class="order-item-card"><strong>ملاحظات:</strong><div>' + escapeHtml(order.notes) + '</div></div>' : '') + '</div>';
+}
+
+function getAdminOrderTotal(order) {
+    if (order && order.subtotal != null) return Math.max(0, Number(order.subtotal) || 0);
+    return Math.max(0, (Number(order && order.total) || 0) - (Number(order && order.deliveryCost) || 0));
 }
 
 function toggleOrderDetails(orderId) {
@@ -793,7 +825,7 @@ function DELIVERY_REGION_LABEL(region) {
 
 function renderDashboard() {
     var completedOrders = orders.filter(function (order) { return order.status === 'completed'; });
-    var totalRevenue = completedOrders.reduce(function (sum, order) { return sum + (Number(order.total) || 0); }, 0);
+    var totalRevenue = completedOrders.reduce(function (sum, order) { return sum + getAdminOrderTotal(order); }, 0);
     var totalOrders = orders.length;
     var pendingOrders = orders.filter(function (order) { return order.status === 'new' || order.status === 'processing'; }).length;
     var completedCount = completedOrders.length;
@@ -805,7 +837,7 @@ function renderDashboard() {
     var ordersMonth = orders.filter(function (order) { return new Date(order.date) >= monthStart; }).length;
 
     document.getElementById('statsGrid').innerHTML = [
-        statCard('إجمالي الإيراد', formatCurrency(totalRevenue), 'من الطلبات المكتملة'),
+        statCard('إجمالي المبيعات', formatCurrency(totalRevenue), 'بدون رسوم التوصيل'),
         statCard('إجمالي الطلبات', totalOrders, 'كل الحالات'),
         statCard('الطلبات المعلقة', pendingOrders, 'جديد + قيد المعالجة'),
         statCard('الطلبات المكتملة', completedCount, 'مكتملة فقط'),
@@ -845,7 +877,7 @@ function renderRevenueChart() {
         values.push(orders.filter(function (order) {
             var orderDate = new Date(order.date);
             return order.status === 'completed' && orderDate >= day && orderDate < nextDay;
-        }).reduce(function (sum, order) { return sum + (Number(order.total) || 0); }, 0));
+        }).reduce(function (sum, order) { return sum + getAdminOrderTotal(order); }, 0));
     }
 
     destroyChart('revenue');
