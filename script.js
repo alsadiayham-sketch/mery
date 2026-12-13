@@ -218,7 +218,7 @@ function checkDiscountBanner() {
 
 function getFilteredProducts(filter) {
     var visibleProducts = products.filter(function (product) {
-        return !product.customerHidden && !(product.stock <= 0 && product.customerHidden);
+        return !product.customerHidden && !isProductSoldOut(product);
     });
     var query = storefrontSearchQuery.trim().toLowerCase();
     if (query) {
@@ -318,7 +318,7 @@ function renderProducts(productsToShow) {
             '<div class="product-card-controls">' + sizeSelector + '</div>',
             '<div class="product-card-actions">',
             '<div class="qty-selector qty-sm" id="qty-' + product.id + '"><button type="button" id="cardQtyMinus-' + product.id + '" aria-label="تقليل الكمية" onclick="event.stopPropagation(); changeCardQty(\'' + product.id + '\', -1)">−</button><input id="cardQty-' + product.id + '" type="number" min="1" max="' + product.stock + '" value="1" inputmode="numeric" aria-label="كمية ' + product.name + '" onclick="event.stopPropagation()" onchange="setCardQty(\'' + product.id + '\', this.value)"><button type="button" id="cardQtyPlus-' + product.id + '" aria-label="زيادة الكمية" onclick="event.stopPropagation(); changeCardQty(\'' + product.id + '\', 1)">+</button></div>',
-            '<button class="btn-add-cart" id="cardAdd-' + product.id + '" onclick="addToCart(event, \'' + product.id + '\')" ' + (product.status === 'soldout' || product.stock < 1 ? 'disabled' : '') + '>' + (product.status === 'soldout' || product.stock < 1 ? 'نفذت الكمية' : 'أضيفي') + '</button>',
+            '<button class="btn-add-cart" id="cardAdd-' + product.id + '" onclick="addToCart(event, \'' + product.id + '\')" ' + (isProductSoldOut(product) ? 'disabled' : '') + '>' + (isProductSoldOut(product) ? 'نفذت الكمية' : 'أضيفي') + '</button>',
             '</div>'
         ].join('');
         grid.appendChild(card);
@@ -877,7 +877,10 @@ function getSelectedCardSizeIndex(productId) {
 function addToCart(event, productId) {
     event.stopPropagation();
     var product = products.find(function (entry) { return entry.id === productId; });
-    if (!product || product.status === 'soldout') return;
+    if (!product || isProductSoldOut(product)) {
+        setStoreMessage('هذا المنتج غير متوفر حالياً.', 'warning');
+        return;
+    }
 
     var qty = parseInt(document.getElementById('cardQty-' + productId).value, 10) || 1;
     qty = clampQuantity(product, qty);

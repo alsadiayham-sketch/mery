@@ -35,6 +35,7 @@
                 if (!res.ok) {
                     var err = new Error((data && data.error) || ('HTTP ' + res.status));
                     err.status = res.status;
+                    err.details = data;
                     throw err;
                 }
                 return data;

@@ -126,8 +126,6 @@ async function buildTrustedItems(items, env) {
         if (!row) continue;
         let product;
         try { product = JSON.parse(row.data) || {}; } catch (e) { continue; }
-        if (product.status === "soldout" || product.customerHidden === true) continue;
-
         const sizes = Array.isArray(product.sizes) && product.sizes.length ? product.sizes : [];
         if (!sizes.length) continue;
         const sizeIdx = Math.max(0, Math.min(sizes.length - 1, parseInt(rawItem.sizeIdx, 10) || 0));
@@ -151,7 +149,7 @@ async function buildTrustedItems(items, env) {
         });
     }
 
-    return { items: trustedItems, pricingPending };
+    return {     items: trustedItems, pricingPending };
 }
 
 function getRequestedStock(items) {
@@ -211,9 +209,9 @@ export async function onRequestPost(context) {
     const shortages = [];
     for (const [productId, requested] of requestedStock) {
         const row = await context.env.DB.prepare("SELECT data, stock FROM products WHERE id = ?").bind(productId).first();
-        if (!row || Number(row.stock) < requested) {
-            let product = {};
-            try { product = row ? JSON.parse(row.data) || {} : {}; } catch (e) {}
+        let product = {};
+        try { product = row ? JSON.parse(row.data) || {} : {}; } catch (e) {}
+        if (!row || Number(row.stock) < requested || product.status === "soldout" || product.customerHidden === true) {
             shortages.push({ productId, name: cleanText(product.name, 160), requested, available: row ? Math.max(0, Number(row.stock) || 0) : 0 });
         }
     }

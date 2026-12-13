@@ -309,6 +309,56 @@
             return getSubtotal() + getDeliveryCost();
         }
 
+        function getRequestedQuantities() {
+            return cart.reduce(function (requested, item) {
+                if (item.type !== 'custom_package') {
+                    requested[item.id] = (requested[item.id] || 0) + (parseInt(item.qty, 10) || 0);
+                }
+                return requested;
+            }, {});
+        }
+
+        function getAvailabilityProblems() {
+            var requested = getRequestedQuantities();
+            return Object.keys(requested).map(function (productId) {
+                var product = products.find(function (entry) { return String(entry.id) === String(productId); });
+                var available = product ? Math.max(0, parseInt(product.stock, 10) || 0) : 0;
+                if (!product || product.customerHidden || product.status === 'soldout' || available < requested[productId]) {
+                    return {
+                        name: product ? product.name : 'منتج غير متوفر',
+                        requested: requested[productId],
+                        available: available
+                    };
+                }
+                return null;
+            }).filter(Boolean);
+        }
+
+        async function refreshCheckoutAvailability() {
+            if (!window.db) return getAvailabilityProblems();
+            var data = await storeAuth.apiFetch('/products?fresh=1');
+            products = (data.products || []).map(function (product) {
+                return normalizeProduct(product);
+            });
+            cart = normalizeCartItems(cart, products);
+            saveCart();
+            render();
+            return getAvailabilityProblems();
+        }
+
+        function showAvailabilityProblems(problems) {
+            if (!problems.length) {
+                alert('لم تعد الكمية المطلوبة متوفرة. ربما أتم عميل آخر الطلب أولاً. حدّثي السلة وحاولي مرة أخرى.');
+                setStatus('تغيرت حالة توفر المنتجات قبل إتمام الطلب.', 'error');
+                return;
+            }
+            var message = problems.map(function (problem) {
+                return problem.name + ' (المتاح: ' + problem.available + '، المطلوب: ' + problem.requested + ')';
+            }).join('\n');
+            alert('تغيرت حالة توفر المنتجات قبل إتمام الطلب:\n' + message + '\n\nحدّثي السلة ثم حاولي مرة أخرى.');
+            setStatus('بعض المنتجات لم تعد متوفرة بالكمية المطلوبة.', 'error');
+        }
+
         function buildOrder() {
             var customerName = document.getElementById('custName').value.trim();
             var customerPhone = document.getElementById('custPhone').value.trim();
@@ -429,7 +479,7 @@
             setStatus('تم حفظ الطلب بنجاح. رقم الطلب: ' + order.id, 'success');
         }
 
-        function confirmOrder() {
+        async function confirmOrder() {
             var customerName = document.getElementById('custName').value.trim();
             var customerPhone = document.getElementById('custPhone').value.trim();
             if (!customerName || !customerPhone) return alert('الرجاء إدخال الاسم ورقم الهاتف');
@@ -441,8 +491,25 @@
             var button = document.getElementById('confirmOrderBtn');
             var originalText = button.textContent;
             button.disabled = true;
-            button.textContent = 'جاري حفظ الطلب...';
-            setStatus('جاري حفظ الطلب...', '');
+            button.textContent = 'جاري التحقق من التوفر...';
+            setStatus('جاري التحقق من توفر المنتجات...', '');
+
+            try {
+                var availabilityProblems = await refreshCheckoutAvailability();
+                if (availabilityProblems.length) {
+                    showAvailabilityProblems(availabilityProblems);
+                    button.disabled = false;
+                    button.textContent = originalText;
+                    return;
+                }
+            } catch (availabilityError) {
+                console.error(availabilityError);
+                alert('تعذر التحقق من توفر المنتجات حالياً. لم يتم إرسال الطلب، حاولي مرة أخرى.');
+                button.disabled = false;
+                button.textContent = originalText;
+                setStatus('', '');
+                return;
+            }
 
             var order = buildOrder();
             if (!window.db) {
@@ -465,7 +532,14 @@
             }).catch(function (error) {
                 console.error(error);
                 if (error && error.message === 'insufficient_stock') {
-                    alert('بعض المنتجات لم تعد متوفرة بالكمية المطلوبة. حدّثي السلة وحاولي مرة أخرى.');
+                    var shortages = error.details && Array.isArray(error.details.shortages) ? error.details.shortages : [];
+                    showAvailabilityProblems(shortages.map(function (shortage) {
+                        return {
+                            name: shortage.name || 'منتج غير متوفر',
+                            requested: shortage.requested || 0,
+                            available: shortage.available || 0
+                        };
+                    }));
                 } else {
                     alert('تعذر حفظ الطلب حالياً، حاولي مرة أخرى.');
                 }

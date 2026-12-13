@@ -12,11 +12,14 @@ function newId() { return "p_" + Date.now().toString(36) + Math.random().toStrin
 
 // GET /api/products  -> public
 export async function onRequestGet(context) {
+    const fresh = new URL(context.request.url).searchParams.get("fresh") === "1";
     const { results } = await context.env.DB
         .prepare("SELECT id, data, stock FROM products ORDER BY updated_at DESC")
         .all();
     return json({ products: (results || []).map(rowToProduct) }, 200, {
-        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
+        "Cache-Control": fresh
+            ? "no-store"
+            : "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
     });
 }
 
