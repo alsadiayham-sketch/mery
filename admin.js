@@ -1008,7 +1008,6 @@ function validateUploadedImageUrl(url) {
 }
 
 async function uploadProductImage(file, productId) {
-    // Upload to ImgBB
     return new Promise(function (resolve, reject) {
         var reader = new FileReader();
         reader.onload = function (e) {
@@ -1024,30 +1023,18 @@ async function uploadProductImage(file, productId) {
                 canvas.height = h;
                 var ctx = canvas.getContext('2d');
                 ctx.drawImage(img, 0, 0, w, h);
-                var base64 = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
-                var formData = new FormData();
-                formData.append('key', 'de10f7f874d9dbf904fe0cd0ad00332d');
-                formData.append('image', base64);
-                formData.append('name', productId || 'product');
-                fetch('https://api.imgbb.com/1/upload', { method: 'POST', body: formData })
-                    .then(function (res) {
-                        return res.json().then(function (data) {
-                            if (!res.ok) throw new Error((data && data.error && data.error.message) || 'فشل رفع الصورة.');
-                            return data;
-                        });
-                    })
-                    .then(function (data) {
-                        var url = data && data.data && (data.data.url || data.data.display_url);
-                        if (url) {
-                            validateUploadedImageUrl(url).then(resolve).catch(reject);
-                        } else {
-                            reject(new Error('لم يُرجع مزود الصور رابطاً صالحاً.'));
-                        }
-                    })
-                    .catch(function (err) { reject(err); });
+                canvas.toBlob(function (blob) {
+                    if (!blob) {
+                        reject(new Error('تعذر تجهيز الصورة للرفع.'));
+                        return;
+                    }
+                    uploadBlobToR2(blob, (productId || 'product') + '.jpg').then(resolve).catch(reject);
+                }, 'image/jpeg', 0.8);
             };
+            img.onerror = function () { reject(new Error('تعذر قراءة الصورة.')); };
             img.src = e.target.result;
         };
+        reader.onerror = function () { reject(new Error('تعذر قراءة الملف.')); };
         reader.readAsDataURL(file);
     });
 }
@@ -1058,36 +1045,30 @@ async function uploadProductMedia(file, productId) {
         setAdminStatus('جاري تحويل الفيديو إلى صورة متحركة (GIF)...', 'info');
         var gifBlob = await convertVideoToGif(file, function (p) { setAdminStatus('تحويل الفيديو: ' + p + '%', 'info'); });
         setAdminStatus('جاري رفع الصورة المتحركة...', 'info');
-        return await uploadBlobToImgbb(gifBlob, (productId || 'product') + '_gif');
+        return await uploadBlobToR2(gifBlob, (productId || 'product') + '_gif.gif');
     }
     return await uploadProductImage(file, productId);
 }
 
-function uploadBlobToImgbb(blob, name) {
+function uploadBlobToR2(blob, name) {
     return new Promise(function (resolve, reject) {
-        var reader = new FileReader();
-        reader.onload = function (e) {
-            var base64 = String(e.target.result).split(',')[1];
-            var formData = new FormData();
-            formData.append('key', 'de10f7f874d9dbf904fe0cd0ad00332d');
-            formData.append('image', base64);
-            formData.append('name', name || 'media');
-            fetch('https://api.imgbb.com/1/upload', { method: 'POST', body: formData })
-                .then(function (res) {
-                    return res.json().then(function (data) {
-                        if (!res.ok) throw new Error((data && data.error && data.error.message) || 'فشل رفع الصورة.');
-                        return data;
-                    });
-                })
-                .then(function (data) {
-                    var url = data && data.data && (data.data.url || data.data.display_url);
-                    if (url) validateUploadedImageUrl(url).then(resolve).catch(reject);
-                    else reject(new Error('لم يُرجع مزود الصور رابطاً صالحاً.'));
-                })
-                .catch(reject);
-        };
-        reader.onerror = function () { reject(new Error('تعذر قراءة الملف')); };
-        reader.readAsDataURL(blob);
+        var formData = new FormData();
+        formData.append('file', blob, name || 'media');
+        fetch('/api/media-upload', {
+            method: 'POST',
+            headers: (function () {
+                var token = null;
+                try { token = sessionStorage.getItem('mery_token'); } catch (e) {}
+                return token ? { Authorization: 'Bearer ' + token } : {};
+            }()),
+            body: formData
+        }).then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                if (!res.ok) throw new Error((data && data.error) || 'فشل حفظ الصورة في التخزين.');
+                if (!data || !data.url) throw new Error('لم يُرجع التخزين رابطاً صالحاً.');
+                return validateUploadedImageUrl(data.url);
+            });
+        }).then(resolve).catch(reject);
     });
 }
 
