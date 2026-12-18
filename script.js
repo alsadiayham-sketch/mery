@@ -1,5 +1,25 @@
 var FALLBACK_IMAGE = "data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27400%27 height=%27400%27 viewBox=%270 0 400 400%27%3E%3Crect width=%27400%27 height=%27400%27 fill=%27%23fff8cf%27/%3E%3Ccircle cx=%27200%27 cy=%27165%27 r=%2765%27 fill=%27%23f05f91%27 opacity=%27.18%27/%3E%3Ctext x=%27200%27 y=%27275%27 text-anchor=%27middle%27 font-family=%27Arial%27 font-size=%2732%27 fill=%27%23dc4c7f%27%3EMery Beauty%3C/text%3E%3C/svg%3E";
 
+function retryMeryImage(image) {
+    if (!image) return;
+    var original = image.dataset.originalImage || image.currentSrc || image.src || '';
+    var attempts = Number(image.dataset.imageRetries || 0);
+    if (!original || original.indexOf('data:image/') === 0) {
+        image.onerror = null;
+        image.src = FALLBACK_IMAGE;
+        return;
+    }
+    if (attempts < 2) {
+        image.dataset.originalImage = original;
+        image.dataset.imageRetries = String(attempts + 1);
+        image.onerror = function () { retryMeryImage(image); };
+        image.src = original + (original.indexOf('?') >= 0 ? '&' : '?') + 'meryRetry=' + Date.now() + '-' + attempts;
+        return;
+    }
+    image.onerror = null;
+    image.src = FALLBACK_IMAGE;
+}
+
 var products = [];
 var discounts = [];
 var siteSettings = normalizeSettings(DEFAULT_SITE_SETTINGS);
@@ -306,7 +326,7 @@ function renderProducts(productsToShow) {
             discountBadge,
             statusBadge,
             '<div class="product-image" onclick="openPDP(\'' + product.id + '\')" style="cursor:pointer;">',
-            '<img src="' + product.image + '" alt="' + product.name + '" loading="lazy" onerror="this.src=\'' + FALLBACK_IMAGE + '\'">',
+            '<img src="' + product.image + '" alt="' + product.name + '" loading="lazy" onerror="retryMeryImage(this)">',
             '<button class="btn-share-product product-share-button" type="button" onclick="shareProduct(event, \'' + product.id + '\')" aria-label="مشاركة ' + product.name + '"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><path d="m8.6 10.5 6.8-4"></path><path d="m8.6 13.5 6.8 4"></path></svg></button>',
             '</div>',
             '<div class="product-info" onclick="openPDP(\'' + product.id + '\')" style="cursor:pointer;">',
@@ -493,7 +513,7 @@ function setupSearch(inputId, dropdownId) {
         } else {
             dropdown.innerHTML = results.map(function (product) {
                 var pricing = getFinalPrice(product, 0, discounts);
-                return '<div class="search-item" onclick="scrollToProduct(\'' + product.id + '\')"><img src="' + product.image + '" alt="' + product.name + '" onerror="this.src=\'' + FALLBACK_IMAGE + '\'"><div class="search-item-info"><h4>' + product.name + '</h4><span>' + product.brand + ' • ' + product.category + ' • ' + getSizeLabel(getSizeData(product, 0)) + ' • ' + formatCurrency(pricing.final) + '</span></div></div>';
+                return '<div class="search-item" onclick="scrollToProduct(\'' + product.id + '\')"><img src="' + product.image + '" alt="' + product.name + '" onerror="retryMeryImage(this)"><div class="search-item-info"><h4>' + product.name + '</h4><span>' + product.brand + ' • ' + product.category + ' • ' + getSizeLabel(getSizeData(product, 0)) + ' • ' + formatCurrency(pricing.final) + '</span></div></div>';
             }).join('');
         }
         dropdown.classList.add('active');
@@ -1105,7 +1125,7 @@ function renderCart() {
         var sizeData = getSizeData(product, item.sizeIdx);
         var pricing = getFinalPrice(product, item.sizeIdx, discounts);
         var noMoreStock = getAvailableProductQuantity(product) < 1;
-        return '<div class="cart-item"><img src="' + product.image + '" alt="' + product.name + '" onerror="this.src=\'' + FALLBACK_IMAGE + '\'"><div class="cart-item-info"><h4>' + product.name + '</h4><span class="cart-item-brand">' + product.brand + ' • ' + getSizeLabel(sizeData) + '</span><div class="cart-item-price">' + formatCurrency(pricing.final * item.qty) + '</div></div><div class="cart-item-qty"><button aria-label="تقليل كمية ' + product.name + '" onclick="updateCartQty(\'' + item.id + '\', ' + item.sizeIdx + ', -1)">−</button><span>' + item.qty + '</span><button aria-label="زيادة كمية ' + product.name + '" onclick="updateCartQty(\'' + item.id + '\', ' + item.sizeIdx + ', 1)"' + (noMoreStock ? ' disabled' : '') + '>+</button></div><button class="cart-item-remove" onclick="removeFromCart(\'' + item.id + '\', ' + item.sizeIdx + ')">✕</button></div>';
+        return '<div class="cart-item"><img src="' + product.image + '" alt="' + product.name + '" onerror="retryMeryImage(this)"><div class="cart-item-info"><h4>' + product.name + '</h4><span class="cart-item-brand">' + product.brand + ' • ' + getSizeLabel(sizeData) + '</span><div class="cart-item-price">' + formatCurrency(pricing.final * item.qty) + '</div></div><div class="cart-item-qty"><button aria-label="تقليل كمية ' + product.name + '" onclick="updateCartQty(\'' + item.id + '\', ' + item.sizeIdx + ', -1)">−</button><span>' + item.qty + '</span><button aria-label="زيادة كمية ' + product.name + '" onclick="updateCartQty(\'' + item.id + '\', ' + item.sizeIdx + ', 1)"' + (noMoreStock ? ' disabled' : '') + '>+</button></div><button class="cart-item-remove" onclick="removeFromCart(\'' + item.id + '\', ' + item.sizeIdx + ')">✕</button></div>';
     }).join('');
 
     updateCheckoutLink(updateCartTotal());
@@ -1242,7 +1262,7 @@ function openPDP(productId) {
     currentPDPSizeIdx = 0;
     pdpQty = 1;
 
-    document.getElementById('pdpImage').innerHTML = '<img src="' + product.image + '" alt="' + product.name + '" onerror="this.src=\'' + FALLBACK_IMAGE + '\'">';
+    document.getElementById('pdpImage').innerHTML = '<img src="' + product.image + '" alt="' + product.name + '" onerror="retryMeryImage(this)">';
     document.getElementById('pdpBrand').textContent = product.brand;
     document.getElementById('pdpName').textContent = product.name;
     document.getElementById('pdpQty').value = '1';
@@ -1287,7 +1307,7 @@ function renderRelatedProducts(product) {
     container.innerHTML = related.map(function (p) {
         var pricing = getFinalPrice(p, 0, discounts);
         return '<div class="pdp-related-item" onclick="openPDP(\'' + p.id + '\')">' +
-            '<img src="' + p.image + '" alt="' + p.name + '" onerror="this.src=\'' + FALLBACK_IMAGE + '\'">' +
+            '<img src="' + p.image + '" alt="' + p.name + '" onerror="retryMeryImage(this)">' +
             '<div class="related-info"><p>' + p.name + '</p><span>' + formatCurrency(pricing.final) + '</span></div>' +
             '</div>';
     }).join('');

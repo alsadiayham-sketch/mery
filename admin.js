@@ -1,5 +1,25 @@
 var FALLBACK_IMAGE = "data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27400%27 height=%27400%27 viewBox=%270 0 400 400%27%3E%3Crect width=%27400%27 height=%27400%27 fill=%27%23fff8cf%27/%3E%3Ccircle cx=%27200%27 cy=%27165%27 r=%2765%27 fill=%27%23f05f91%27 opacity=%27.18%27/%3E%3Ctext x=%27200%27 y=%27275%27 text-anchor=%27middle%27 font-family=%27Arial%27 font-size=%2732%27 fill=%27%23dc4c7f%27%3EMery Beauty%3C/text%3E%3C/svg%3E";
 
+function retryMeryImage(image) {
+    if (!image) return;
+    var original = image.dataset.originalImage || image.currentSrc || image.src || '';
+    var attempts = Number(image.dataset.imageRetries || 0);
+    if (!original || original.indexOf('data:image/') === 0) {
+        image.onerror = null;
+        image.src = FALLBACK_IMAGE;
+        return;
+    }
+    if (attempts < 2) {
+        image.dataset.originalImage = original;
+        image.dataset.imageRetries = String(attempts + 1);
+        image.onerror = function () { retryMeryImage(image); };
+        image.src = original + (original.indexOf('?') >= 0 ? '&' : '?') + 'meryRetry=' + Date.now() + '-' + attempts;
+        return;
+    }
+    image.onerror = null;
+    image.src = FALLBACK_IMAGE;
+}
+
 function hashString(str) {
     var encoder = new TextEncoder();
     return crypto.subtle.digest('SHA-256', encoder.encode(str)).then(function (buffer) {
@@ -773,7 +793,7 @@ function renderOrdersTable() {
 function renderAdminImage(image, alt, className) {
     var safeImage = String(image || '').trim() || FALLBACK_IMAGE;
     var classAttribute = className ? ' class="' + escapeHtml(className) + '"' : '';
-    return '<img' + classAttribute + ' src="' + escapeHtml(safeImage) + '" alt="' + escapeHtml(alt || '') + '" loading="lazy" onerror="this.onerror=null;this.src=\'' + FALLBACK_IMAGE + '\'">';
+    return '<img' + classAttribute + ' src="' + escapeHtml(safeImage) + '" alt="' + escapeHtml(alt || '') + '" loading="lazy" onerror="retryMeryImage(this)">';
 }
 
 function getOrderItemImage(item) {
