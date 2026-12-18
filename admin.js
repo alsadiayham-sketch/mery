@@ -534,39 +534,45 @@ function collectSizes() {
 
 async function saveProduct(event) {
     event.preventDefault();
-    var id = document.getElementById('productId').value;
-    var sizes = collectSizes();
-    if (!sizes.length) return alert('أضيفي حجماً واحداً على الأقل مع السعر.');
+    try {
+        var id = document.getElementById('productId').value;
+        var sizes = collectSizes();
+        if (!sizes.length) return alert('أضيفي حجماً واحداً على الأقل مع السعر.');
 
-    var nextId = id ? id : 'product_' + Date.now();
-    var existingProduct = products.find(function (entry) { return String(entry.id) === String(nextId); });
+        var nextId = id ? id : 'product_' + Date.now();
+        var existingProduct = products.find(function (entry) { return String(entry.id) === String(nextId); });
 
-    // Handle image upload
-    var imageUrl = document.getElementById('productImage').value.trim();
-    var fileInput = document.getElementById('productImageFile');
-    if (fileInput.files && fileInput.files[0]) {
+        // Handle image upload
+        var imageUrl = document.getElementById('productImage').value.trim();
+        var fileInput = document.getElementById('productImageFile');
+        if (fileInput.files && fileInput.files[0]) {
+            setAdminLoading(true);
+            setAdminStatus('جاري معالجة الوسائط...', 'info');
+            imageUrl = await uploadProductMedia(fileInput.files[0], nextId);
+        }
+
+        var productData = normalizeProduct({
+            id: nextId,
+            name: document.getElementById('productName').value.trim(),
+            brand: document.getElementById('productBrand').value.trim(),
+            category: document.getElementById('productCategory').value.trim(),
+            sizes: sizes,
+            discount: parseInt(document.getElementById('productDiscount').value || '0', 10) || 0,
+            image: imageUrl,
+            status: document.getElementById('productStatus').value,
+            customerHidden: existingProduct ? existingProduct.customerHidden === true : false
+        });
+
         setAdminLoading(true);
-        setAdminStatus('جاري معالجة الوسائط...', 'info');
-        imageUrl = await uploadProductMedia(fileInput.files[0], nextId);
+        await db.collection('products').doc(String(productData.id)).set(productData, { merge: false });
+        closeModal('productModal');
+        setAdminStatus('تم حفظ المنتج بنجاح.', 'success');
+    } catch (error) {
+        console.error('Product save failed', error);
+        setAdminStatus((error && error.message) || 'تعذر حفظ المنتج. حاولي مرة أخرى.', 'error');
+    } finally {
+        setAdminLoading(false);
     }
-
-    var productData = normalizeProduct({
-        id: nextId,
-        name: document.getElementById('productName').value.trim(),
-        brand: document.getElementById('productBrand').value.trim(),
-        category: document.getElementById('productCategory').value.trim(),
-        sizes: sizes,
-        discount: parseInt(document.getElementById('productDiscount').value || '0', 10) || 0,
-        image: imageUrl,
-        status: document.getElementById('productStatus').value,
-        customerHidden: existingProduct ? existingProduct.customerHidden === true : false
-    });
-
-    setAdminLoading(true);
-    await db.collection('products').doc(String(productData.id)).set(productData, { merge: false });
-    setAdminLoading(false);
-    closeModal('productModal');
-    setAdminStatus('تم حفظ المنتج بنجاح.', 'success');
 }
 
 async function deleteProduct(id) {
@@ -985,6 +991,22 @@ function previewImage(input) {
     }
 }
 
+function validateUploadedImageUrl(url) {
+    return fetch(url, { cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('تعذر التحقق من الصورة المرفوعة.');
+        var contentType = String(res.headers.get('content-type') || '').toLowerCase();
+        if (contentType && contentType.indexOf('image/') !== 0) {
+            throw new Error('الرابط المرفوع لا يعيد ملف صورة صالحاً.');
+        }
+        return res.arrayBuffer();
+    }).then(function (bytes) {
+        if (!bytes || bytes.byteLength < 1024) {
+            throw new Error('الصورة المرفوعة فارغة أو غير مكتملة. لم يتم حفظ التعديلات.');
+        }
+        return url;
+    });
+}
+
 async function uploadProductImage(file, productId) {
     // Upload to ImgBB
     return new Promise(function (resolve, reject) {
@@ -1008,12 +1030,18 @@ async function uploadProductImage(file, productId) {
                 formData.append('image', base64);
                 formData.append('name', productId || 'product');
                 fetch('https://api.imgbb.com/1/upload', { method: 'POST', body: formData })
-                    .then(function (res) { return res.json(); })
+                    .then(function (res) {
+                        return res.json().then(function (data) {
+                            if (!res.ok) throw new Error((data && data.error && data.error.message) || 'فشل رفع الصورة.');
+                            return data;
+                        });
+                    })
                     .then(function (data) {
-                        if (data && data.data && data.data.url) {
-                            resolve(data.data.url);
+                        var url = data && data.data && (data.data.url || data.data.display_url);
+                        if (url) {
+                            validateUploadedImageUrl(url).then(resolve).catch(reject);
                         } else {
-                            reject(new Error('ImgBB upload failed'));
+                            reject(new Error('لم يُرجع مزود الصور رابطاً صالحاً.'));
                         }
                     })
                     .catch(function (err) { reject(err); });
@@ -1045,10 +1073,16 @@ function uploadBlobToImgbb(blob, name) {
             formData.append('image', base64);
             formData.append('name', name || 'media');
             fetch('https://api.imgbb.com/1/upload', { method: 'POST', body: formData })
-                .then(function (res) { return res.json(); })
+                .then(function (res) {
+                    return res.json().then(function (data) {
+                        if (!res.ok) throw new Error((data && data.error && data.error.message) || 'فشل رفع الصورة.');
+                        return data;
+                    });
+                })
                 .then(function (data) {
-                    if (data && data.data && data.data.url) resolve(data.data.url);
-                    else reject(new Error('ImgBB upload failed'));
+                    var url = data && data.data && (data.data.url || data.data.display_url);
+                    if (url) validateUploadedImageUrl(url).then(resolve).catch(reject);
+                    else reject(new Error('لم يُرجع مزود الصور رابطاً صالحاً.'));
                 })
                 .catch(reject);
         };
